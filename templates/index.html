@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Drowsiness Detection in Driver</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            height: 100vh;
+            overflow: hidden;
+            background: radial-gradient(circle at center, #0f2027, #0b132b, #000);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: white;
+        }
+
+        /* Emergency Flash Animation Overlay */
+        .emergency-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(255, 0, 0, 0.3);
+            z-index: 999;
+            display: none;
+            pointer-events: none;
+            animation: flash 0.5s infinite;
+        }
+
+        @keyframes flash {
+            0% {
+                opacity: 0;
+            }
+
+            50% {
+                opacity: 1;
+            }
+
+            100% {
+                opacity: 0;
+            }
+        }
+
+        .dashboard {
+            width: 520px;
+            padding: 30px;
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(20px);
+            border-radius: 18px;
+            box-shadow: 0 0 40px rgba(0, 255, 255, 0.2);
+            text-align: center;
+            position: relative;
+            z-index: 10;
+        }
+
+        h1 {
+            margin-bottom: 20px;
+            font-size: 22px;
+            text-shadow: 0 0 15px cyan;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+
+        .camera-box {
+            width: 450px;
+            height: 260px;
+            border-radius: 12px;
+            overflow: hidden;
+            margin: auto;
+            border: 2px solid cyan;
+            position: relative;
+            background: black;
+            transition: all 0.3s ease;
+        }
+
+        .drowsy-border {
+            border: 3px solid #ff3e3e !important;
+            box-shadow: 0 0 30px #ff3e3e;
+        }
+
+        .camera-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            opacity: 0.8;
+        }
+
+        /* Biometric Scan Grid */
+        .scan-grid {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(rgba(0, 255, 255, 0.1) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 255, 255, 0.1) 1px, transparent 1px);
+            background-size: 20px 20px;
+            display: none;
+            pointer-events: none;
+        }
+
+        .scan-line {
+            position: absolute;
+            width: 100%;
+            height: 60px;
+            background: linear-gradient(to bottom, transparent, rgba(0, 255, 255, 0.4), transparent);
+            top: -60px;
+            display: none;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.8);
+            border-bottom: 2px solid cyan;
+        }
+
+        @keyframes biometricScan {
+            0% {
+                top: -60px;
+            }
+
+            100% {
+                top: 100%;
+            }
+        }
+
+        .status {
+            margin-top: 18px;
+            font-size: 22px;
+            font-weight: bold;
+            display: none;
+        }
+
+        .live {
+            color: #4aff72;
+        }
+
+        .drowsy {
+            color: #ff4a4a;
+        }
+
+        .progress-container {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            margin-top: 15px;
+            overflow: hidden;
+            display: none;
+        }
+
+        .progress-bar {
+            height: 12px;
+            width: 0%;
+            background: linear-gradient(90deg, cyan, lime);
+            transition: width 1s ease;
+        }
+
+        button {
+            margin-top: 12px;
+            padding: 10px 25px;
+            font-size: 16px;
+            border-radius: 6px;
+            border: none;
+            background: cyan;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+
+        button:hover {
+            background: #00d4ff;
+            transform: scale(1.03);
+        }
+
+        .mute-btn {
+            background: #ff4a4a;
+            color: white;
+            display: none;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="emergencyOverlay" class="emergency-overlay"></div>
+
+    <div class="dashboard">
+        <h1>DROWSINESS DETECTION IN DRIVER</h1>
+
+        <div class="camera-box" id="cameraBox">
+            {% if image_path %}
+            <img src="{{ image_path }}">
+            <div id="scanGrid" class="scan-grid"></div>
+            <div id="scanLine" class="scan-line"></div>
+            {% else %}
+            <p style="padding-top:100px;color:#aaa;">📷 CAMERA FEED OFFLINE</p>
+            {% endif %}
+        </div>
+
+        <div id="statusText" class="status"></div>
+
+        <div class="progress-container" id="progressContainer">
+            <div class="progress-bar" id="progressBar"></div>
+        </div>
+
+        <button id="muteBtn" class="mute-btn" onclick="stopAlarm()">🔴 DISMISS ALARM</button>
+
+        <form action="/" method="POST" enctype="multipart/form-data">
+            <input type="file" name="image" required>
+            <br>
+            <button type="submit">INITIATE ANALYSIS</button>
+        </form>
+    </div>
+
+    <audio id="alarmSound">
+        <source src="/static/poppop.ai - alert sound effect.mp3" type="audio/mpeg">
+    </audio>
+
+    <script>
+        const scanLine = document.getElementById("scanLine");
+        const scanGrid = document.getElementById("scanGrid");
+        const statusText = document.getElementById("statusText");
+        const progressContainer = document.getElementById("progressContainer");
+        const progressBar = document.getElementById("progressBar");
+        const alarm = document.getElementById("alarmSound");
+        const overlay = document.getElementById("emergencyOverlay");
+        const cameraBox = document.getElementById("cameraBox");
+        const muteBtn = document.getElementById("muteBtn");
+
+        function triggerAlarm() {
+            alarm.loop = true;
+            alarm.play();
+            overlay.style.display = "block";
+            cameraBox.classList.add("drowsy-border");
+            muteBtn.style.display = "inline-block";
+        }
+
+        function stopAlarm() {
+            alarm.pause();
+            alarm.currentTime = 0;
+            overlay.style.display = "none";
+            cameraBox.classList.remove("drowsy-border");
+            muteBtn.style.display = "none";
+            statusText.innerHTML = "<span class='live'>🟢 SYSTEM STATUS: CLEAR</span>";
+        }
+
+        if (scanLine) {
+            scanGrid.style.display = "block";
+            scanLine.style.display = "block";
+            scanLine.style.animation = "biometricScan 2s ease-in-out infinite";
+
+            setTimeout(() => {
+                scanGrid.style.display = "none";
+                scanLine.style.display = "none";
+                statusText.style.display = "block";
+                progressContainer.style.display = "block";
+
+                {% if result %}
+                let resultStr = "{{ result }}";
+                let isDrowsy = !resultStr.includes("Non-Drowsy");
+
+                if (!isDrowsy) {
+                    statusText.innerHTML = "<span class='live'>🟢 DRIVER IS ALERT</span>";
+                } else {
+                    statusText.innerHTML = "<span class='drowsy'>🔴 ALERT: DROWSINESS DETECTED</span>";
+                    triggerAlarm();
+                }
+
+                let confidenceVal = resultStr.match(/(\d+\.\d+)/);
+                if (confidenceVal) {
+                    let percent = parseFloat(confidenceVal[0]) * 100;
+                    progressBar.style.width = percent + "%";
+                }
+                {% endif %}
+            }, 2500);
+        }
+    </script>
+
+</body>
+
+</html>
